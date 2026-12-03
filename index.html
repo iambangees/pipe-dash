@@ -3,14 +3,14 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Pipe Dash — a one-button runner in a pipe-and-coins world</title>
-<meta name="description" content="A tiny endless runner that plays in a window on the page: jump the pipes, dodge the spiky shells, duck under the swoopers, grab the coins. One button, endless run, best score saved on your device.">
+<title>Pipe Dash — a full-screen runner in a pipe-and-coins world</title>
+<meta name="description" content="A full-screen endless runner: the world runs, you steer. Jump the pipes, land on brick platforms, bump question blocks, ride springs and grab shields, stars and magnets. Best score saved on your device.">
 <meta name="theme-color" content="#5db9f5">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png" type="image/png">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <meta property="og:title" content="Pipe Dash">
-<meta property="og:description" content="Jump the pipes, duck the swoopers, grab the coins. A one-button runner in your browser.">
+<meta property="og:description" content="Jump the pipes, bump the blocks, ride the springs. A full-screen runner in your browser.">
 <meta property="og:image" content="banner.png">
 <meta name="twitter:card" content="summary_large_image">
 <style>
@@ -21,28 +21,42 @@
   *{box-sizing:border-box; -webkit-tap-highlight-color:transparent;}
   body{margin:0;background:linear-gradient(180deg,#aee3ff 0%,#e8f7ff 340px,#f6fafd 100%);
     color:var(--ink);font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;}
-  .wrap{max-width:1000px;margin:0 auto;padding:22px 14px 6px;}
-  header{text-align:center;}
-  h1{font-size:44px;margin:0;letter-spacing:.5px;}
+  .wrap{max-width:1180px;margin:0 auto;padding:16px 14px 6px;}
+  header{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap;justify-content:center;text-align:center;}
+  h1{font-size:36px;margin:0;letter-spacing:.5px;}
   h1 .dash{color:var(--accent);}
-  .tag{color:var(--muted);margin:6px 0 0;font-size:16.5px;}
-  .hud{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin:18px 0 10px;}
+  .tag{color:var(--muted);margin:0;font-size:15.5px;}
+  /* Game box: fills the rest of the viewport; fullscreen takes it all */
+  #gamebox{display:flex;flex-direction:column;height:calc(100dvh - 118px);min-height:430px;margin-top:12px;}
+  #gamebox:fullscreen{height:100%;background:#0b1e3a;padding:10px;}
+  .hud{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:10px;}
   .stat{background:var(--panel);border:1px solid var(--line);border-radius:999px;
     padding:8px 18px;font-size:15px;color:var(--muted);}
   .stat b{color:var(--ink);font-size:17px;margin-left:4px;}
   .stat.gold b{color:var(--gold);}
-  #muteBtn{background:var(--panel);border:1px solid var(--line);border-radius:999px;
+  #fx{font-size:15px;font-weight:700;color:var(--ink);min-height:20px;}
+  .hud .spacer{flex:1;}
+  .hbtn{background:var(--panel);border:1px solid var(--line);border-radius:999px;
     padding:8px 16px;font-size:14.5px;cursor:pointer;font-family:inherit;color:var(--ink);}
-  /* The windowed stage */
-  .stage{background:#0b1e3a;border-radius:18px;padding:10px;
+  #stage{position:relative;flex:1;background:#0b1e3a;border-radius:18px;padding:10px;
     box-shadow:0 18px 44px rgba(11,40,80,.28), 0 3px 0 #081426;}
-  .stagebar{display:flex;align-items:center;gap:7px;padding:2px 6px 9px;}
-  .dot{width:11px;height:11px;border-radius:50%;}
-  .stagebar .title{margin-left:8px;color:#bcd7ff;font-size:13px;letter-spacing:.08em;}
-  canvas{display:block;width:100%;height:auto;border-radius:9px;background:var(--sky);
+  #stageInner{position:absolute;inset:10px;border-radius:9px;overflow:hidden;}
+  canvas{position:absolute;inset:0;width:100%;height:100%;display:block;background:var(--sky);
     touch-action:none;user-select:none;cursor:pointer;}
-  #stall{display:none;margin-top:10px;background:#5c1a1a;color:#ffd7d7;border-radius:10px;
-    padding:10px 14px;font-size:14px;text-align:center;}
+  #stall{display:none;position:absolute;left:50%;bottom:16px;transform:translateX(-50%);
+    background:#5c1a1a;color:#ffd7d7;border-radius:10px;padding:10px 14px;font-size:14px;
+    text-align:center;z-index:5;white-space:nowrap;}
+  /* Touch controls */
+  .touch{position:absolute;bottom:14px;z-index:4;display:none;gap:10px;}
+  .touch.left{left:14px;}
+  .touch.right{right:14px;}
+  .tbtn{width:62px;height:62px;border-radius:50%;border:2px solid rgba(255,255,255,.5);
+    background:rgba(10,25,50,.42);color:#fff;font-size:25px;line-height:1;
+    display:flex;align-items:center;justify-content:center;cursor:pointer;
+    touch-action:none;user-select:none;font-family:inherit;}
+  .tbtn:active{background:rgba(10,25,50,.7);}
+  @media (pointer:coarse){ .touch{display:flex;} }
+  @media (max-width:760px){ .touch{display:flex;} #gamebox{height:calc(100dvh - 132px);} }
   .howto{background:var(--panel);border:1px solid var(--line);border-radius:14px;
     padding:14px 18px;margin-top:16px;font-size:15px;line-height:1.65;color:var(--muted);}
   .howto b{color:var(--ink);}
@@ -52,33 +66,42 @@
 <div class="wrap">
   <header>
     <h1>Pipe <span class="dash">Dash</span></h1>
-    <p class="tag">A one-button endless runner in a world of pipes, shells and coins — right in this window.</p>
+    <p class="tag">The world runs — you steer. Full-screen endless running through pipes, platforms and coins.</p>
   </header>
 
-  <div class="hud">
-    <span class="stat">Score <b id="score">0</b></span>
-    <span class="stat gold">🪙 Coins <b id="coins">0</b></span>
-    <span class="stat">Best <b id="best">0</b></span>
-    <button id="muteBtn">🔊 Sound on</button>
-  </div>
-
-  <div class="stage">
-    <div class="stagebar">
-      <span class="dot" style="background:#ff5f57"></span>
-      <span class="dot" style="background:#febc2e"></span>
-      <span class="dot" style="background:#28c840"></span>
-      <span class="title">PIPE DASH</span>
+  <div id="gamebox">
+    <div class="hud">
+      <span class="stat">Score <b id="score">0</b></span>
+      <span class="stat gold">🪙 Coins <b id="coins">0</b></span>
+      <span class="stat">Best <b id="best">0</b></span>
+      <span id="fx"></span>
+      <span class="spacer"></span>
+      <button class="hbtn" id="muteBtn">🔊 Sound on</button>
+      <button class="hbtn" id="fsBtn">⛶ Full screen</button>
     </div>
-    <canvas id="game" width="960" height="420"></canvas>
-    <div id="stall">The game paused itself — tap the window to keep running.</div>
+    <div id="stage">
+      <div id="stageInner">
+        <canvas id="game" width="960" height="420"></canvas>
+        <div class="touch left">
+          <button class="tbtn" id="btnLeft" aria-label="Move left">◀</button>
+          <button class="tbtn" id="btnRight" aria-label="Move right">▶</button>
+        </div>
+        <div class="touch right">
+          <button class="tbtn" id="btnDuck" aria-label="Duck">▼</button>
+          <button class="tbtn" id="btnJump" aria-label="Jump">⬆</button>
+        </div>
+        <div id="stall">The game paused itself — tap the window to keep running.</div>
+      </div>
+    </div>
   </div>
 
   <div class="howto">
-    <b>How to play:</b> tap the window, click, or press <b>Space / ↑</b> to jump (release early for a
-    short hop). <b>↓</b> ducks — and slams you down fast mid-jump. Leap the green pipes and the spiky
-    shells, duck under the purple swoopers, and grab coins for +10 each. The run speeds up the
-    further you get. Everything is drawn in code — no downloads, no account, and your best score
-    stays on this device.
+    <b>How to play:</b> the world auto-runs — you position Dash. <b>← →</b> move, <b>Space / ↑</b> jump
+    (release early for a short hop), <b>↓</b> duck or fast-fall. On a phone, use the on-screen buttons.
+    Land on brick platforms, bump <b>?</b> blocks from below for coins, bounce on springs, and roll over
+    blue boost pads for a surge. Pickups: <b>🫧 shield</b> (one free hit), <b>⭐ star</b> (smash through
+    anything for 6s), <b>🧲 magnet</b> (coins fly to you for 8s). The sky slowly turns golden, then dusk,
+    the longer you run. Everything is drawn in code — no downloads, no account, best score stays on this device.
   </div>
 </div>
 

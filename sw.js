@@ -1,6 +1,6 @@
 /* Pipe Dash service worker — caches same-origin files only.
    Navigations are network-first so updates arrive promptly. */
-const VERSION = "pipedash-v1";
+const VERSION = "pipedash-v2";
 const CORE = ["./", "index.html", "game.js", "manifest.webmanifest", "icon-192.png", "icon-512.png"];
 
 self.addEventListener("install", (e) => {
