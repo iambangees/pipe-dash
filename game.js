@@ -1,16 +1,15 @@
 "use strict";
-/* Pipe Dash v2 — a full-screen one-button-plus runner in a bright
-   platformer-style world. The world auto-runs; you position the runner
-   with left/right, jump and duck, land on brick platforms, bump question
-   blocks, ride springs and grab boosters (shield, star, magnet, boost
-   pads). All art is drawn with canvas shapes — original, no assets. */
+/* Pipe Dash v3 — a full-screen, landscape-first endless runner.
+   The world auto-runs; the ONLY control is jump — tap again mid-air for
+   a double jump. Everything is big, spaced out and high-contrast.
+   All art is drawn with canvas shapes — original, no assets. */
 
 // ---------- Pure helpers (unit-tested in Node) ----------
 const WORLD = { H: 420, GROUND_H: 64 };
 WORLD.groundY = WORLD.H - WORLD.GROUND_H; // 356
 
 function speedAt(distancePx) {
-  return Math.min(330 + distancePx * 0.011, 790);
+  return Math.min(300 + distancePx * 0.010, 720);
 }
 function meters(distancePx) { return Math.floor(distancePx / 40); }
 
@@ -23,15 +22,16 @@ function aabb(a, b, shrink) {
     a.y + a.h - s > b.y + s
   );
 }
+// Wide, open spacing: gaps are generous so the run breathes.
 function gapRange(speed) {
-  return { min: Math.max(330, speed * 0.92), max: Math.max(520, speed * 1.55) };
+  return { min: Math.max(430, speed * 1.3), max: Math.max(680, speed * 2.1) };
 }
 function pickObstacle(r, distancePx) {
   if (distancePx > 6000 && r < 0.25) return "swooper";
   if (r < 0.62) return "pipe";
   return "spike";
 }
-function pipeHeight(r) { return 64 + Math.floor(r * 66); }
+function pipeHeight(r) { return 70 + Math.floor(r * 70); }
 
 function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
 function lerp(a, b, t) { return a + (b - a) * t; }
@@ -44,7 +44,6 @@ function lerpColor(c1, c2, t) {
 }
 function rgb(c) { return `rgb(${c[0]},${c[1]},${c[2]})`; }
 
-// Sky palettes across one "day" of running: day -> golden -> dusk -> day.
 const SKY_PHASES = [
   { top: [93, 185, 245], bot: [191, 232, 255] },
   { top: [255, 157, 92], bot: [255, 217, 160] },
@@ -52,8 +51,8 @@ const SKY_PHASES = [
   { top: [93, 185, 245], bot: [191, 232, 255] },
 ];
 function skyAt(distancePx) {
-  const cycle = 26000; // px per full day cycle
-  const p = (distancePx % cycle) / cycle; // 0..1
+  const cycle = 26000;
+  const p = (distancePx % cycle) / cycle;
   const seg = p * 3;
   const i = Math.floor(seg);
   const f = seg - i;
@@ -61,8 +60,7 @@ function skyAt(distancePx) {
   return { top: lerpColor(a.top, b.top, f), bot: lerpColor(a.bot, b.bot, f), phase: p };
 }
 
-// One-way surfaces (platforms and blocks): land only when falling and the
-// feet cross the surface top this frame. Returns the top y or null.
+// One-way surfaces: land only when falling and the feet cross the top.
 function findSupport(feetPrev, feetNew, x, w, surfaces) {
   let best = null;
   for (const s of surfaces) {
@@ -101,7 +99,6 @@ const stageEl = document.getElementById("stageInner");
 const scoreEl = document.getElementById("score");
 const coinsEl = document.getElementById("coins");
 const bestEl = document.getElementById("best");
-const stallEl = document.getElementById("stall");
 const fxEl = document.getElementById("fx");
 
 const BEST_KEY = "pd-best";
@@ -111,8 +108,6 @@ try { best = Number(localStorage.getItem(BEST_KEY)) || 0; } catch (e) {}
 let muted = false;
 try { muted = localStorage.getItem(MUTE_KEY) === "1"; } catch (e) {}
 
-// View: virtual height is fixed at 420 units; width in units adapts so the
-// stage always fills its box (full screen included).
 const view = { w: 960, scale: 1, cssW: 960, cssH: 420 };
 function resize() {
   const rect = stageEl.getBoundingClientRect();
@@ -128,7 +123,7 @@ function resize() {
 new ResizeObserver(resize).observe(stageEl);
 window.addEventListener("resize", resize);
 
-// ---------- Sound (tiny WebAudio bleeps) ----------
+// ---------- Sound ----------
 let AC = null;
 function beep(freqA, freqB, dur, type, vol, delay) {
   if (muted) return;
@@ -145,7 +140,7 @@ function beep(freqA, freqB, dur, type, vol, delay) {
     g.gain.exponentialRampToValueAtTime(0.001, t + dur);
     o.connect(g); g.connect(AC.destination);
     o.start(t); o.stop(t + dur + 0.02);
-  } catch (e) { /* no audio; game continues */ }
+  } catch (e) {}
 }
 function noiseBurst(dur, vol) {
   if (muted) return;
@@ -166,6 +161,7 @@ function noiseBurst(dur, vol) {
 }
 const sfx = {
   jump() { beep(280, 640, 0.14, "square", 0.05); },
+  djump() { beep(420, 940, 0.16, "square", 0.055); },
   coin() { beep(950, 950, 0.06, "sine", 0.07); beep(1420, 1420, 0.1, "sine", 0.07, 0.055); },
   die() { beep(220, 38, 0.35, "sawtooth", 0.08); },
   boing() { beep(180, 900, 0.22, "square", 0.06); },
@@ -177,15 +173,20 @@ const sfx = {
 
 // ---------- Game state ----------
 const GRAV = 2650;
-const JUMP_V = -1010;
-const SPRING_V = -1500;
+const JUMP_V = -1050;   // ~208 units of rise
+const DJUMP_V = -990;   // second jump, nearly as strong
+const SPRING_V = -1560;
+const STAND_H = 64;
 const player = {
-  x: 110, y: 0, w: 40, h: 56, vy: 0, vx: 0,
-  duck: false, jumpCut: false, squash: 0, grounded: true,
+  x: 110, y: 0, w: 48, h: STAND_H, vy: 0,
+  grounded: true, jumpsUsed: 0, squash: 0, flipT: 0,
 };
-player.y = WORLD.groundY - player.h;
+player.y = WORLD.groundY - STAND_H;
 
-const input = { left: false, right: false };
+// Forgiving controls: a press slightly before landing still jumps
+// (buffer), and a press just after leaving a ledge still jumps (coyote).
+let bufferT = 0;
+let coyoteT = 0;
 
 let state = "ready"; // ready | run | over
 let dist = 0;
@@ -204,7 +205,6 @@ let spawnIn = 500;
 let runTime = 0;
 let shake = 0;
 
-// Effects
 let shield = false;
 let starT = 0;
 let magnetT = 0;
@@ -215,9 +215,10 @@ function reset() {
   dist = 0; coinCount = 0; smashCount = 0; runTime = 0;
   obstacles = []; coins = []; platforms = []; blocks = [];
   springs = []; pads = []; pickups = []; particles = []; dust = [];
-  spawnIn = 700;
-  player.x = 110; player.y = WORLD.groundY - player.h;
-  player.vy = 0; player.vx = 0; player.duck = false;
+  spawnIn = 800;
+  player.x = 110; player.y = WORLD.groundY - STAND_H;
+  player.vy = 0; player.jumpsUsed = 0; player.flipT = 0;
+  bufferT = 0; coyoteT = 0;
   shield = false; starT = 0; magnetT = 0; boostT = 0; invulnT = 0;
   shake = 0;
 }
@@ -227,31 +228,52 @@ function scrollSpeed() {
   return speedAt(dist) * (boostT > 0 ? 1.55 : 1);
 }
 
-function jump() {
-  if (state === "ready") { state = "run"; return; }
-  if (state === "over") { reset(); state = "run"; return; }
-  if (player.grounded) {
+// No timeouts: keep the phone screen awake while a run is live.
+let wakeLock = null;
+async function keepAwake() {
+  try {
+    if (navigator.wakeLock && !wakeLock) {
+      wakeLock = await navigator.wakeLock.request("screen");
+      wakeLock.addEventListener("release", () => { wakeLock = null; });
+    }
+  } catch (e) { /* not supported here; game continues */ }
+}
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible" && state === "run") keepAwake();
+});
+
+function tryJump() {
+  if (player.grounded || coyoteT > 0) {
     player.vy = JUMP_V;
     player.grounded = false;
-    player.jumpCut = false;
+    player.jumpsUsed = 1;
+    coyoteT = 0;
     sfx.jump();
+    return true;
   }
+  if (player.jumpsUsed < 2) {
+    player.vy = DJUMP_V;
+    player.jumpsUsed = 2;
+    player.flipT = 0.38; // little somersault
+    sfx.djump();
+    burst(player.x + 24, player.y + STAND_H, "#ffffff", 6, 160);
+    return true;
+  }
+  return false;
+}
+function jump() {
+  if (state === "ready") { state = "run"; keepAwake(); return; }
+  if (state === "over") { reset(); state = "run"; keepAwake(); return; }
+  bufferT = 0.12; // consumed in update(); fires instantly if a jump is available
+  tryJump();
+  if (player.jumpsUsed > 0) bufferT = 0;
 }
 function jumpRelease() {
-  if (state === "run" && player.vy < -340 && !player.jumpCut) {
-    player.vy = -340;
-    player.jumpCut = true;
-  }
-}
-function setDuck(on) {
-  player.duck = on && state === "run";
-  if (on && state === "run" && !player.grounded) {
-    player.vy = Math.max(player.vy, 1500); // fast-fall
-  }
+  if (state === "run" && player.vy < -360) player.vy = -360;
 }
 
-// ---------- Spawning (segment-based, so pieces fit together) ----------
-function addCoin(x, y) { coins.push({ x, y, r: 10, taken: false }); }
+// ---------- Spawning (segment-based, wide spacing) ----------
+function addCoin(x, y) { coins.push({ x, y, r: 12, taken: false }); }
 
 function spawnSegment() {
   const startX = view.w + 70;
@@ -260,71 +282,70 @@ function spawnSegment() {
   let width = 0;
 
   if (r < 0.27) {
-    // Ground obstacle: pipe or spike (swoopers join the mix later).
+    // Ground obstacle: pipe or spike (swoopers join later, flying overhead).
     const kind = pickObstacle(Math.random(), dist);
     if (kind === "pipe") {
       const h = pipeHeight(Math.random());
-      obstacles.push({ kind, x: startX, y: WORLD.groundY - h, w: 56, h });
-      width = 56;
+      obstacles.push({ kind, x: startX, y: WORLD.groundY - h, w: 64, h });
+      width = 64;
     } else if (kind === "spike") {
-      obstacles.push({ kind, x: startX, y: WORLD.groundY - 30, w: 38, h: 30, phase: Math.random() * 6 });
-      width = 38;
-    } else {
-      obstacles.push({ kind, x: startX, y: WORLD.groundY - 64, w: 44, h: 26, phase: Math.random() * 6 });
+      obstacles.push({ kind, x: startX, y: WORLD.groundY - 34, w: 44, h: 34, phase: Math.random() * 6 });
       width = 44;
+    } else {
+      obstacles.push({ kind, x: startX, y: WORLD.groundY - 104, w: 48, h: 26, phase: Math.random() * 6 });
+      width = 48;
     }
   } else if (r < 0.56) {
-    // Platform run: 1-3 brick platforms with coins, sometimes a question
-    // block above one and a spring before a tall pipe at the end.
+    // Platform run: 1-3 big brick platforms with coins, sometimes a
+    // question block above one and a spring + tall pipe after.
     const n = 1 + Math.floor(Math.random() * 3);
     let px = startX;
-    let top = WORLD.groundY - (100 + Math.random() * 40);
+    let top = WORLD.groundY - (104 + Math.random() * 40);
     for (let i = 0; i < n; i++) {
-      const w = 130 + Math.random() * 120;
+      const w = 140 + Math.random() * 120;
       platforms.push({ x: px, y: top, w, h: 18 });
-      const nCoins = Math.floor(w / 36);
-      for (let c = 0; c < nCoins; c++) addCoin(px + 22 + c * 36, top - 24);
+      const nCoins = Math.floor(w / 40);
+      for (let c = 0; c < nCoins; c++) addCoin(px + 24 + c * 40, top - 26);
       if (Math.random() < 0.45) {
-        blocks.push({ x: px + w / 2 - 17, y: top - 118, w: 34, h: 34, used: false, bounce: 0 });
+        blocks.push({ x: px + w / 2 - 18, y: top - 124, w: 36, h: 36, used: false, bounce: 0 });
       }
-      px += w + 54 + Math.random() * 60;
-      top = clamp(top + (Math.random() * 110 - 55), WORLD.groundY - 196, WORLD.groundY - 92);
+      px += w + 60 + Math.random() * 60;
+      top = clamp(top + (Math.random() * 110 - 55), WORLD.groundY - 210, WORLD.groundY - 96);
     }
     width = px - startX;
     if (Math.random() < 0.55) {
-      // A spring on the ground, then a tall pipe to fly over.
-      springs.push({ x: startX + 30, y: WORLD.groundY - 16, w: 34, h: 16, press: 0 });
-      const h = 118 + Math.random() * 14;
-      obstacles.push({ kind: "pipe", x: startX + 300, y: WORLD.groundY - h, w: 56, h });
-      width = Math.max(width, 380);
+      springs.push({ x: startX + 30, y: WORLD.groundY - 16, w: 36, h: 16, press: 0 });
+      const h = 122 + Math.random() * 16;
+      obstacles.push({ kind: "pipe", x: startX + 310, y: WORLD.groundY - h, w: 64, h });
+      width = Math.max(width, 400);
     }
   } else if (r < 0.68) {
-    // Coin arc or line on the ground run.
+    // Coin arc or line.
     const n = 5 + Math.floor(Math.random() * 3);
     const arc = Math.random() < 0.55;
-    const baseY = WORLD.groundY - (arc ? 118 : 54);
+    const baseY = WORLD.groundY - (arc ? 124 : 58);
     for (let i = 0; i < n; i++) {
-      const lift = arc ? Math.sin((i / (n - 1)) * Math.PI) * 42 : 0;
-      addCoin(startX + i * 34, baseY - lift);
+      const lift = arc ? Math.sin((i / (n - 1)) * Math.PI) * 44 : 0;
+      addCoin(startX + i * 36, baseY - lift);
     }
-    width = n * 34;
+    width = n * 36;
   } else if (r < 0.80 && dist > 5000) {
-    // Swooper pair.
+    // Swooper pair, flying overhead — they punish jumping, not running.
     for (let i = 0; i < 2; i++) {
-      obstacles.push({ kind: "swooper", x: startX + i * 190, y: WORLD.groundY - 64, w: 44, h: 26, phase: Math.random() * 6 });
+      obstacles.push({ kind: "swooper", x: startX + i * 210, y: WORLD.groundY - 104, w: 48, h: 26, phase: Math.random() * 6 });
     }
-    width = 240;
+    width = 260;
   } else if (r < 0.90) {
     // A booster pickup, floating at jump height.
     const kinds = ["shield", "star", "magnet"];
     const kind = kinds[Math.floor(Math.random() * kinds.length)];
-    pickups.push({ kind, x: startX, y: WORLD.groundY - 128, w: 34, h: 34, phase: Math.random() * 6 });
-    width = 40;
+    pickups.push({ kind, x: startX, y: WORLD.groundY - 132, w: 36, h: 36, phase: Math.random() * 6 });
+    width = 44;
   } else {
     // Boost pad with a coin trail behind it.
-    pads.push({ x: startX, y: WORLD.groundY - 8, w: 64, h: 8 });
-    for (let i = 0; i < 5; i++) addCoin(startX + 110 + i * 34, WORLD.groundY - 54);
-    width = 320;
+    pads.push({ x: startX, y: WORLD.groundY - 8, w: 70, h: 8 });
+    for (let i = 0; i < 5; i++) addCoin(startX + 120 + i * 36, WORLD.groundY - 58);
+    width = 340;
   }
   const g = gapRange(speed);
   spawnIn = width + g.min + Math.random() * (g.max - g.min);
@@ -350,52 +371,47 @@ function update(dt) {
   const speed = scrollSpeed();
   dist += speed * dt;
 
-  // Effect timers
   if (starT > 0) starT -= dt;
   if (magnetT > 0) magnetT -= dt;
   if (boostT > 0) boostT -= dt;
   if (invulnT > 0) invulnT -= dt;
+  if (player.flipT > 0) player.flipT -= dt;
 
-  // Horizontal positioning
-  const ACCEL = 2700, MAXREL = 355;
-  if (input.left) player.vx -= ACCEL * dt;
-  if (input.right) player.vx += ACCEL * dt;
-  if (!input.left && !input.right) {
-    const s = Math.sign(player.vx);
-    player.vx -= s * Math.min(Math.abs(player.vx), 3200 * dt);
+  // Coyote time + buffered jump
+  if (player.grounded) coyoteT = 0.09;
+  else if (coyoteT > 0) coyoteT -= dt;
+  if (bufferT > 0) {
+    bufferT -= dt;
+    if (tryJump()) bufferT = 0;
   }
-  player.vx = clamp(player.vx, -MAXREL, MAXREL);
-  player.x = clamp(player.x + player.vx * dt, 30, view.w * 0.66);
 
   // Vertical physics with one-way surfaces
-  // player.y is the top of the full standing box (56 tall); player.h is the
-  // visible body height, which morphs when ducking — the collision box and
-  // the drawing both anchor to the feet (see pbox and drawPlayer).
   const prevY = player.y;
-  const targetH = player.duck ? 34 : 56;
-  player.h += (targetH - player.h) * Math.min(1, dt * 22);
-  const feetPrev = prevY + 56;
+  const feetPrev = prevY + STAND_H;
   player.vy += GRAV * dt;
   let newY = prevY + player.vy * dt;
-  const feetNew = newY + 56;
+  const feetNew = newY + STAND_H;
   const surfaces = platforms.concat(blocks);
   let support = null;
   if (player.vy >= 0) support = findSupport(feetPrev, feetNew, player.x + 4, player.w - 8, surfaces);
   const wasAirborne = !player.grounded;
   if (player.vy >= 0 && support !== null) {
-    newY = support - 56;
+    newY = support - STAND_H;
     player.vy = 0;
     player.grounded = true;
   } else if (feetNew >= WORLD.groundY) {
-    newY = WORLD.groundY - 56;
+    newY = WORLD.groundY - STAND_H;
     player.vy = 0;
     player.grounded = true;
   } else {
     player.grounded = false;
   }
-  if (player.grounded && wasAirborne) {
-    player.squash = 0.13;
-    for (let i = 0; i < 4; i++) dust.push({ x: player.x + 8 + Math.random() * 24, y: WORLD.groundY - 2, life: 0.3 });
+  if (player.grounded) {
+    player.jumpsUsed = 0;
+    if (wasAirborne) {
+      player.squash = 0.13;
+      for (let i = 0; i < 4; i++) dust.push({ x: player.x + 10 + Math.random() * 28, y: WORLD.groundY - 2, life: 0.3 });
+    }
   }
   // Question-block bump while rising
   if (player.vy < 0) {
@@ -407,7 +423,7 @@ function update(dt) {
       player.vy = 60;
       coinCount++;
       sfx.bump(); sfx.coin();
-      burst(hit.x + 17, hit.y - 6, "#ffd43b", 8, 200);
+      burst(hit.x + 18, hit.y - 6, "#ffd43b", 8, 200);
     }
   }
   player.y = newY;
@@ -416,7 +432,7 @@ function update(dt) {
   // Springs
   for (const s of springs) {
     if (s.press > 0) s.press -= dt;
-    const feet = player.y + 56;
+    const feet = player.y + STAND_H;
     if (
       player.vy >= 0 &&
       feet >= s.y - 2 && feet <= s.y + 14 &&
@@ -424,6 +440,7 @@ function update(dt) {
     ) {
       player.vy = SPRING_V;
       player.grounded = false;
+      player.jumpsUsed = 1; // a spring launch still leaves the double jump
       s.press = 0.25;
       sfx.boing();
     }
@@ -431,11 +448,11 @@ function update(dt) {
 
   // Boost pads
   for (const p of pads) {
-    if (player.grounded && player.y + 56 >= WORLD.groundY - 1 &&
+    if (player.grounded && player.y + STAND_H >= WORLD.groundY - 1 &&
         player.x + player.w > p.x && player.x < p.x + p.w && boostT <= 0) {
       boostT = 1.25;
       sfx.power();
-      burst(player.x + 10, player.y + 40, "#4dabf7", 10, 300);
+      burst(player.x + 10, player.y + 44, "#4dabf7", 10, 300);
     }
   }
 
@@ -448,7 +465,7 @@ function update(dt) {
   move(obstacles); move(platforms); move(blocks); move(springs); move(pads); move(pickups);
   for (const o of obstacles) {
     if (o.kind === "spike") o.x -= 26 * dt;
-    if (o.kind === "swooper") o.y = WORLD.groundY - 64 + Math.sin(runTime * 7 + o.phase) * 5;
+    if (o.kind === "swooper") o.y = WORLD.groundY - 104 + Math.sin(runTime * 7 + o.phase) * 5;
   }
   for (const b of blocks) if (b.bounce > 0) b.bounce -= dt;
   const off = (o) => o.x + (o.w || 30) > -90;
@@ -460,7 +477,7 @@ function update(dt) {
   pickups = pickups.filter(off);
 
   // Obstacle collisions
-  const pbox = { x: player.x, y: player.y + (56 - player.h), w: player.w, h: player.h };
+  const pbox = { x: player.x, y: player.y, w: player.w, h: STAND_H };
   for (let i = obstacles.length - 1; i >= 0; i--) {
     const o = obstacles[i];
     if (!aabb(pbox, o, o.kind === "pipe" ? 5 : 7)) continue;
@@ -493,7 +510,7 @@ function update(dt) {
       if (p.kind === "star") starT = 6;
       if (p.kind === "magnet") magnetT = 8;
       sfx.power();
-      burst(p.x + 17, p.y + 17, "#ffffff", 10, 220);
+      burst(p.x + 18, p.y + 18, "#ffffff", 10, 220);
       pickups.splice(i, 1);
     }
   }
@@ -502,13 +519,12 @@ function update(dt) {
   for (const c of coins) {
     c.x -= speed * dt;
     if (magnetT > 0 && !c.taken) {
-      const cx = c.x, cy = c.y;
-      const px = player.x + player.w / 2, py = player.y + 28;
-      const dx = px - cx, dy = py - cy;
+      const px = player.x + player.w / 2, py = player.y + 32;
+      const dx = px - c.x, dy = py - c.y;
       const d2 = dx * dx + dy * dy;
-      if (d2 < 160 * 160) {
+      if (d2 < 170 * 170) {
         const d = Math.sqrt(d2) || 1;
-        const pull = 620 * dt;
+        const pull = 640 * dt;
         c.x += (dx / d) * pull;
         c.y += (dy / d) * pull;
       }
@@ -536,11 +552,11 @@ function update(dt) {
   particles = particles.filter((p) => p.life > 0);
   if (starT > 0 && Math.random() < dt * 22) {
     particles.push({
-      x: player.x + Math.random() * player.w, y: player.y + Math.random() * 56,
+      x: player.x + Math.random() * player.w, y: player.y + Math.random() * STAND_H,
       vx: -120, vy: 0, life: 0.4, color: "#ffe066", size: 3,
     });
   }
-  if (player.grounded && state === "run" && Math.random() < dt * 8) {
+  if (player.grounded && Math.random() < dt * 8) {
     dust.push({ x: player.x + 4, y: WORLD.groundY - 3, life: 0.32 });
   }
   for (const d of dust) { d.x -= speed * 0.55 * dt; d.life -= dt; }
@@ -554,7 +570,7 @@ function gameOver() {
   state = "over";
   shake = 1;
   sfx.die();
-  burst(player.x + 20, player.y + 26, "#e33e2b", 16, 320);
+  burst(player.x + 24, player.y + 30, "#e33e2b", 16, 320);
   const s = score();
   if (s > best) {
     best = s;
@@ -577,28 +593,36 @@ function syncHud() {
 
 // ---------- Drawing ----------
 function drawPlayer(t) {
-  const feetY = player.y + 56;
-  const h = player.h;
+  const feetY = player.y + STAND_H;
   const airborne = !player.grounded;
   const running = state === "run" && player.grounded;
   const phase = t * 17;
   const legA = running ? Math.sin(phase) * 8 : 0;
   const armA = running ? Math.sin(phase) * 6 : 0;
+  const cx = player.x + player.w / 2;
 
   ctx2d.save();
-  ctx2d.translate(player.x + player.w / 2, feetY);
-  // Squash & stretch, anchored at the feet.
-  let sy = 1;
-  if (player.squash > 0) sy = 0.84;
-  else if (airborne && player.vy < -420) sy = 1.1;
-  else if (airborne && player.vy > 620) sy = 0.94;
-  ctx2d.scale(2 - sy > 1.14 ? 1.14 : 2 - sy, sy);
   if (invulnT > 0 && Math.sin(t * 30) > 0) ctx2d.globalAlpha = 0.35;
-  ctx2d.translate(-player.w / 2, -56);
+  // Double-jump somersault around the player's centre.
+  if (player.flipT > 0) {
+    ctx2d.translate(cx, feetY - 32);
+    ctx2d.rotate(-(1 - player.flipT / 0.38) * Math.PI * 2);
+    ctx2d.translate(-cx, -(feetY - 32));
+  }
+  // The sprite is drawn in a 40x56 space, scaled up to the 48x64 box,
+  // with squash & stretch anchored at the feet.
+  let syRaw = 1;
+  if (player.squash > 0) syRaw = 0.84;
+  else if (airborne && player.vy < -420) syRaw = 1.1;
+  else if (airborne && player.vy > 620) syRaw = 0.94;
+  const SPR = 1.16;
+  ctx2d.translate(cx, feetY);
+  ctx2d.scale(SPR * clamp(2 - syRaw, 0.86, 1.14), SPR * syRaw);
+  ctx2d.translate(-20, -56);
 
-  const top = 56 - h; // visible body starts here (0 standing, 22 ducking)
+  const top = 0;
 
-  // Scarf (yellow, flowing behind, waves as you run)
+  // Scarf (yellow, flowing behind)
   ctx2d.fillStyle = "#ffc93c";
   const wave = Math.sin(t * 9) * 3;
   ctx2d.beginPath();
@@ -625,7 +649,7 @@ function drawPlayer(t) {
   ctx2d.fillStyle = "#ffd43b";
   ctx2d.fillRect(13.5, top + 24, 3.5, 3.5);
   ctx2d.fillRect(23, top + 24, 3.5, 3.5);
-  // Arms (red sleeves, skin hands), swing while running, up while jumping
+  // Arms
   ctx2d.fillStyle = "#e33e2b";
   const armY = airborne ? top + 6 : top + 15;
   ctx2d.fillRect(0, armY + (airborne ? 0 : armA * 0.5), 7, 13);
@@ -638,15 +662,13 @@ function drawPlayer(t) {
   const headY = top + 1;
   ctx2d.fillStyle = "#f2b183";
   ctx2d.fillRect(9, headY, 23, 15);
-  ctx2d.fillStyle = "#7a4a21"; // hair at the back
+  ctx2d.fillStyle = "#7a4a21";
   ctx2d.fillRect(9, headY + 4, 5, 11);
-  // Cap: red dome + brim + white button
   ctx2d.fillStyle = "#e33e2b";
   ctx2d.fillRect(7, headY - 4, 27, 8);
   ctx2d.fillRect(24, headY + 2, 14, 4);
   ctx2d.fillStyle = "#ffffff";
   ctx2d.fillRect(18, headY - 6, 5, 4);
-  // Eye + smile
   ctx2d.fillStyle = "#20202c";
   ctx2d.fillRect(27, headY + 6, 3.5, 5);
   ctx2d.fillRect(24, headY + 13, 7, 2);
@@ -659,11 +681,11 @@ function drawPlayer(t) {
     ctx2d.fillStyle = "rgba(126,226,255,.13)";
     ctx2d.lineWidth = 2.5;
     ctx2d.beginPath();
-    ctx2d.arc(player.x + player.w / 2, feetY - 28, 36 + Math.sin(t * 5) * 1.6, 0, Math.PI * 2);
+    ctx2d.arc(cx, feetY - 32, 42 + Math.sin(t * 5) * 1.6, 0, Math.PI * 2);
     ctx2d.fill(); ctx2d.stroke();
     ctx2d.fillStyle = "rgba(255,255,255,.5)";
     ctx2d.beginPath();
-    ctx2d.ellipse(player.x + 12, feetY - 48, 7, 4, -0.6, 0, Math.PI * 2);
+    ctx2d.ellipse(player.x + 14, feetY - 56, 8, 4.5, -0.6, 0, Math.PI * 2);
     ctx2d.fill();
     ctx2d.restore();
   }
@@ -673,7 +695,7 @@ function drawPlayer(t) {
     ctx2d.strokeStyle = "rgba(255,212,59,.75)";
     ctx2d.lineWidth = 3;
     ctx2d.beginPath();
-    ctx2d.arc(player.x + player.w / 2, feetY - 28, 33 + Math.sin(t * 10) * 2.5, 0, Math.PI * 2);
+    ctx2d.arc(cx, feetY - 32, 39 + Math.sin(t * 10) * 2.5, 0, Math.PI * 2);
     ctx2d.stroke();
     ctx2d.restore();
   }
@@ -702,23 +724,23 @@ function drawSpike(o, t) {
   ctx2d.translate(o.x, o.y);
   const bob = Math.sin(t * 10 + o.phase) * 1.5;
   ctx2d.fillStyle = "#20202c";
-  ctx2d.fillRect(4, o.h - 5, 9, 5);
-  ctx2d.fillRect(o.w - 13, o.h - 5, 9, 5);
+  ctx2d.fillRect(4, o.h - 5, 10, 5);
+  ctx2d.fillRect(o.w - 14, o.h - 5, 10, 5);
   ctx2d.fillStyle = "#1f9d43";
   ctx2d.beginPath();
   ctx2d.arc(o.w / 2, o.h - 4 + bob, o.w / 2 - 2, Math.PI, 0);
   ctx2d.fill();
   ctx2d.fillStyle = "#e8f7e8";
   for (let i = 0; i < 4; i++) {
-    const sx = 6 + i * 9;
+    const sx = 6 + i * 10;
     ctx2d.beginPath();
-    ctx2d.moveTo(sx, o.h - 16 + bob);
-    ctx2d.lineTo(sx + 4, o.h - 27 + bob);
-    ctx2d.lineTo(sx + 8, o.h - 16 + bob);
+    ctx2d.moveTo(sx, o.h - 18 + bob);
+    ctx2d.lineTo(sx + 4.5, o.h - 31 + bob);
+    ctx2d.lineTo(sx + 9, o.h - 18 + bob);
     ctx2d.fill();
   }
   ctx2d.fillStyle = "#20202c";
-  ctx2d.fillRect(6, o.h - 14 + bob, 4, 4);
+  ctx2d.fillRect(7, o.h - 16 + bob, 4.5, 4.5);
   ctx2d.restore();
 }
 
@@ -782,14 +804,14 @@ function drawBlock(b, t) {
   ctx2d.lineWidth = 2;
   ctx2d.strokeRect(0, 0, b.w, b.h);
   ctx2d.fillStyle = b.used ? "#7c5227" : "#fff3d6";
-  for (const [cx, cy] of [[4, 4], [b.w - 4, 4], [4, b.h - 4], [b.w - 4, b.h - 4]]) {
-    ctx2d.beginPath(); ctx2d.arc(cx, cy, 2, 0, Math.PI * 2); ctx2d.fill();
+  for (const [bx, by] of [[4, 4], [b.w - 4, 4], [4, b.h - 4], [b.w - 4, b.h - 4]]) {
+    ctx2d.beginPath(); ctx2d.arc(bx, by, 2, 0, Math.PI * 2); ctx2d.fill();
   }
   if (!b.used) {
     ctx2d.fillStyle = "#ffffff";
-    ctx2d.font = "800 22px -apple-system, 'Segoe UI', Roboto, sans-serif";
+    ctx2d.font = "800 24px -apple-system, 'Segoe UI', Roboto, sans-serif";
     ctx2d.textAlign = "center";
-    ctx2d.fillText("?", b.w / 2, b.h / 2 + 8);
+    ctx2d.fillText("?", b.w / 2, b.h / 2 + 9);
     ctx2d.textAlign = "left";
   }
   ctx2d.restore();
@@ -837,18 +859,17 @@ function drawPickup(p, t) {
   const bob = Math.sin(t * 3 + p.phase) * 5;
   ctx2d.save();
   ctx2d.translate(p.x + p.w / 2, p.y + p.h / 2 + bob);
-  // Badge backing
   ctx2d.fillStyle = "rgba(10,25,50,.35)";
-  ctx2d.beginPath(); ctx2d.arc(0, 0, 21, 0, Math.PI * 2); ctx2d.fill();
+  ctx2d.beginPath(); ctx2d.arc(0, 0, 22, 0, Math.PI * 2); ctx2d.fill();
   ctx2d.strokeStyle = "rgba(255,255,255,.65)";
   ctx2d.lineWidth = 2;
-  ctx2d.beginPath(); ctx2d.arc(0, 0, 21, 0, Math.PI * 2); ctx2d.stroke();
+  ctx2d.beginPath(); ctx2d.arc(0, 0, 22, 0, Math.PI * 2); ctx2d.stroke();
   if (p.kind === "star") {
     ctx2d.fillStyle = "#ffd43b";
     ctx2d.strokeStyle = "#d9a400";
     ctx2d.beginPath();
     for (let i = 0; i < 10; i++) {
-      const r = i % 2 === 0 ? 14 : 6;
+      const r = i % 2 === 0 ? 15 : 6.5;
       const a = -Math.PI / 2 + (i * Math.PI) / 5;
       const px = Math.cos(a) * r, py = Math.sin(a) * r;
       if (i === 0) ctx2d.moveTo(px, py); else ctx2d.lineTo(px, py);
@@ -858,11 +879,10 @@ function drawPickup(p, t) {
     ctx2d.strokeStyle = "#7ee2ff";
     ctx2d.fillStyle = "rgba(126,226,255,.25)";
     ctx2d.lineWidth = 3;
-    ctx2d.beginPath(); ctx2d.arc(0, 0, 12, 0, Math.PI * 2); ctx2d.fill(); ctx2d.stroke();
+    ctx2d.beginPath(); ctx2d.arc(0, 0, 13, 0, Math.PI * 2); ctx2d.fill(); ctx2d.stroke();
     ctx2d.fillStyle = "rgba(255,255,255,.7)";
     ctx2d.beginPath(); ctx2d.ellipse(-4, -5, 4.5, 2.6, -0.6, 0, Math.PI * 2); ctx2d.fill();
   } else {
-    // Magnet: red horseshoe
     ctx2d.strokeStyle = "#e33e2b";
     ctx2d.lineWidth = 7;
     ctx2d.beginPath(); ctx2d.arc(0, -1, 9, Math.PI * 0.95, Math.PI * 2.05); ctx2d.stroke();
@@ -884,7 +904,7 @@ function drawCoin(c, t) {
   ctx2d.fillStyle = "#ffd43b";
   ctx2d.beginPath(); ctx2d.arc(0, 0, c.r, 0, Math.PI * 2); ctx2d.fill();
   ctx2d.strokeStyle = "#d9a400"; ctx2d.lineWidth = 2;
-  ctx2d.beginPath(); ctx2d.arc(0, 0, c.r - 3, 0, Math.PI * 2); ctx2d.stroke();
+  ctx2d.beginPath(); ctx2d.arc(0, 0, c.r - 3.5, 0, Math.PI * 2); ctx2d.stroke();
   ctx2d.restore();
 }
 
@@ -898,7 +918,6 @@ function drawCastle(x, baseY, dark) {
   ctx2d.fillRect(38, -88, 34, 88);
   for (let i = 0; i < 4; i++) ctx2d.fillRect(2 + i * 28, -72, 12, 8);
   ctx2d.fillRect(38, -96, 34, 8);
-  // Flag
   ctx2d.fillRect(53, -118, 3, 22);
   ctx2d.fillStyle = "#e33e2b";
   ctx2d.beginPath();
@@ -915,12 +934,10 @@ function drawWorld(t) {
   grad.addColorStop(1, rgb(sky.bot));
   ctx2d.fillStyle = grad;
   ctx2d.fillRect(0, 0, W, H);
-  // Sun travels down as the day phase advances
   ctx2d.fillStyle = sky.phase > 0.55 && sky.phase < 0.85 ? "#ffb37a" : "#fff3a0";
   ctx2d.beginPath();
   ctx2d.arc(W - 100, 44 + sky.phase * 130, 26, 0, Math.PI * 2);
   ctx2d.fill();
-  // Clouds
   ctx2d.fillStyle = "rgba(255,255,255,.92)";
   const cloudOff = (dist * 0.18) % 340;
   for (let i = -1; i < Math.ceil(W / 340) + 1; i++) {
@@ -931,12 +948,10 @@ function drawWorld(t) {
     ctx2d.ellipse(cx + 26, cy + 3, 30, 12, 0, 0, Math.PI * 2);
     ctx2d.fill();
   }
-  // Castle on the horizon (far layer)
   const castleOff = (dist * 0.12) % 1500;
   for (let i = -1; i < Math.ceil(W / 1500) + 1; i++) {
     drawCastle(i * 1500 - castleOff + 320, groundY - 26, "rgba(30,50,90,.30)");
   }
-  // Hills
   ctx2d.fillStyle = sky.phase > 0.55 && sky.phase < 0.85 ? "#b3763a" : "#43c04f";
   const hillOff = (dist * 0.42) % 420;
   for (let i = -1; i < Math.ceil(W / 420) + 1; i++) {
@@ -945,7 +960,6 @@ function drawWorld(t) {
     ctx2d.arc(hx + 120, groundY + 6, 120, Math.PI, 0);
     ctx2d.fill();
   }
-  // Bushes
   ctx2d.fillStyle = sky.phase > 0.55 && sky.phase < 0.85 ? "#a8642f" : "#2ea843";
   const bushOff = (dist * 0.7) % 300;
   for (let i = -1; i < Math.ceil(W / 300) + 1; i++) {
@@ -955,7 +969,6 @@ function drawWorld(t) {
     ctx2d.ellipse(bx + 24, groundY - 2, 24, 10, 0, 0, Math.PI * 2);
     ctx2d.fill();
   }
-  // Ground
   ctx2d.fillStyle = "#c85f26";
   ctx2d.fillRect(0, groundY, W, WORLD.GROUND_H);
   ctx2d.fillStyle = "#37b24d";
@@ -973,7 +986,6 @@ function drawWorld(t) {
   ctx2d.lineTo(W, groundY + 36);
   ctx2d.stroke();
 
-  // World pieces
   for (const p of pads) drawPad(p, t);
   for (const s of springs) drawSpring(s);
   for (const p of platforms) drawPlatform(p);
@@ -985,7 +997,6 @@ function drawWorld(t) {
     else if (o.kind === "spike") drawSpike(o, t);
     else drawSwooper(o, t);
   }
-  // Particles & dust
   for (const p of particles) {
     ctx2d.globalAlpha = Math.max(0, Math.min(1, p.life * 2));
     ctx2d.fillStyle = p.color;
@@ -1000,36 +1011,34 @@ function drawWorld(t) {
   }
   drawPlayer(t);
 
-  // Overlays
   ctx2d.textAlign = "center";
   if (state === "ready") {
     ctx2d.fillStyle = "rgba(10,20,40,.45)";
     ctx2d.fillRect(0, 0, W, H);
     ctx2d.fillStyle = "#ffffff";
-    ctx2d.font = "800 54px -apple-system, 'Segoe UI', Roboto, sans-serif";
+    ctx2d.font = "800 56px -apple-system, 'Segoe UI', Roboto, sans-serif";
     ctx2d.fillText("Pipe Dash", W / 2, 150);
-    ctx2d.font = "600 20px -apple-system, 'Segoe UI', Roboto, sans-serif";
-    ctx2d.fillText("Tap or press Space to start", W / 2, 192);
-    ctx2d.font = "500 17px -apple-system, 'Segoe UI', Roboto, sans-serif";
+    ctx2d.font = "600 21px -apple-system, 'Segoe UI', Roboto, sans-serif";
+    ctx2d.fillText("Tap or press Space to start", W / 2, 194);
+    ctx2d.font = "500 18px -apple-system, 'Segoe UI', Roboto, sans-serif";
     ctx2d.fillStyle = "#ffe9a8";
-    ctx2d.fillText("← → move · ↑ jump · ↓ duck — land on platforms, bump the ? blocks,", W / 2, 228);
-    ctx2d.fillText("ride springs, and grab shields, stars and magnets.", W / 2, 254);
+    ctx2d.fillText("One button only — jump. Tap again in mid-air to double jump.", W / 2, 232);
   } else if (state === "over") {
     ctx2d.fillStyle = "rgba(10,20,40,.5)";
     ctx2d.fillRect(0, 0, W, H);
     ctx2d.fillStyle = "#ffffff";
-    ctx2d.font = "800 44px -apple-system, 'Segoe UI', Roboto, sans-serif";
+    ctx2d.font = "800 46px -apple-system, 'Segoe UI', Roboto, sans-serif";
     ctx2d.fillText("Wipeout!", W / 2, 150);
-    ctx2d.font = "700 26px -apple-system, 'Segoe UI', Roboto, sans-serif";
-    ctx2d.fillText("Score " + score() + "  ·  Best " + best, W / 2, 198);
-    ctx2d.font = "600 19px -apple-system, 'Segoe UI', Roboto, sans-serif";
+    ctx2d.font = "700 27px -apple-system, 'Segoe UI', Roboto, sans-serif";
+    ctx2d.fillText("Score " + score() + "  ·  Best " + best, W / 2, 200);
+    ctx2d.font = "600 20px -apple-system, 'Segoe UI', Roboto, sans-serif";
     ctx2d.fillStyle = "#ffe9a8";
-    ctx2d.fillText("Tap or press Space to run again", W / 2, 238);
+    ctx2d.fillText("Tap or press Space to run again", W / 2, 240);
   }
   ctx2d.textAlign = "left";
 }
 
-// ---------- Main loop + watchdog ----------
+// ---------- Main loop + silent watchdog ----------
 let lastTs = 0;
 let lastFrameAt = performance.now();
 let rafId = null;
@@ -1049,71 +1058,57 @@ function frame(ts) {
   drawWorld(ts / 1000);
   ctx2d.setTransform(1, 0, 0, 1, 0, 0);
 }
-// If the browser ever drops the rAF loop, restart it; only if that keeps
-// failing do we show a note.
+// No timeouts, no interruptions: if the browser ever drops the frame
+// loop, the watchdog quietly restarts it — nothing is ever shown.
 setInterval(() => {
   if (performance.now() - lastFrameAt > 700) {
-    if (watchdogKicks < 3) {
+    if (watchdogKicks < 6) {
       watchdogKicks++;
       if (rafId) cancelAnimationFrame(rafId);
       lastTs = 0;
       rafId = requestAnimationFrame(frame);
-    } else if (stallEl) {
-      stallEl.style.display = "block";
     }
   } else {
     watchdogKicks = 0;
-    if (stallEl) stallEl.style.display = "none";
   }
 }, 500);
 
-// ---------- Input ----------
+// ---------- Input: one button — jump ----------
 canvas.addEventListener("pointerdown", (e) => { e.preventDefault(); jump(); });
 window.addEventListener("pointerup", () => jumpRelease());
 window.addEventListener("keydown", (e) => {
   if (e.code === "Space" || e.code === "ArrowUp") {
     e.preventDefault();
     if (!e.repeat) jump();
-  } else if (e.code === "ArrowDown") {
-    e.preventDefault();
-    setDuck(true);
-  } else if (e.code === "ArrowLeft") {
-    input.left = true;
-  } else if (e.code === "ArrowRight") {
-    input.right = true;
   }
 });
 window.addEventListener("keyup", (e) => {
   if (e.code === "Space" || e.code === "ArrowUp") jumpRelease();
-  if (e.code === "ArrowDown") setDuck(false);
-  if (e.code === "ArrowLeft") input.left = false;
-  if (e.code === "ArrowRight") input.right = false;
 });
 canvas.addEventListener("touchstart", (e) => e.preventDefault(), { passive: false });
 
-// On-screen touch controls
-function bindHold(id, on, off) {
-  const el = document.getElementById(id);
-  if (!el) return;
-  const start = (e) => { e.preventDefault(); on(); };
-  const end = (e) => { e.preventDefault(); if (off) off(); };
-  el.addEventListener("pointerdown", start);
-  el.addEventListener("pointerup", end);
-  el.addEventListener("pointercancel", end);
-  el.addEventListener("pointerleave", end);
+const jumpBtn = document.getElementById("btnJump");
+if (jumpBtn) {
+  jumpBtn.addEventListener("pointerdown", (e) => { e.preventDefault(); jump(); });
+  jumpBtn.addEventListener("pointerup", (e) => { e.preventDefault(); jumpRelease(); });
+  jumpBtn.addEventListener("pointercancel", () => jumpRelease());
 }
-bindHold("btnLeft", () => { input.left = true; }, () => { input.left = false; });
-bindHold("btnRight", () => { input.right = true; }, () => { input.right = false; });
-bindHold("btnDuck", () => setDuck(true), () => setDuck(false));
-bindHold("btnJump", () => jump(), () => jumpRelease());
 
-// Fullscreen
+// Fullscreen — and rotate to landscape on phones.
 const fsBtn = document.getElementById("fsBtn");
 if (fsBtn) {
-  fsBtn.addEventListener("click", () => {
+  fsBtn.addEventListener("click", async () => {
     const box = document.getElementById("gamebox");
-    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
-    else if (box && box.requestFullscreen) box.requestFullscreen().catch(() => {});
+    try {
+      if (document.fullscreenElement) {
+        await document.exitFullscreen();
+      } else if (box && box.requestFullscreen) {
+        await box.requestFullscreen();
+        if (screen.orientation && screen.orientation.lock) {
+          await screen.orientation.lock("landscape").catch(() => {});
+        }
+      }
+    } catch (e) { /* fullscreen unavailable here; the stage is already wide */ }
   });
 }
 
