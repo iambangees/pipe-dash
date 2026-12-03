@@ -1,0 +1,1 @@
+{"background_color":"#5db9f5","description":"A one-button endless runner: jump the pipes, duck the swoopers, grab the coins.","display":"standalone","icons":[{"sizes":"192x192","src":"icon-192.png","type":"image/png"},{"sizes":"512x512","src":"icon-512.png","type":"image/png"}],"name":"Pipe Dash","scope":"./","short_name":"Pipe Dash","start_url":"./","theme_color":"#5db9f5"}

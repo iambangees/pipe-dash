@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Pipe Dash — a one-button runner in a pipe-and-coins world</title>
+<meta name="description" content="A tiny endless runner that plays in a window on the page: jump the pipes, dodge the spiky shells, duck under the swoopers, grab the coins. One button, endless run, best score saved on your device.">
+<meta name="theme-color" content="#5db9f5">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png" type="image/png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta property="og:title" content="Pipe Dash">
+<meta property="og:description" content="Jump the pipes, duck the swoopers, grab the coins. A one-button runner in your browser.">
+<meta property="og:image" content="banner.png">
+<meta name="twitter:card" content="summary_large_image">
+<style>
+  :root{
+    --ink:#14213d; --muted:#5a6a8a; --panel:#ffffff; --line:#d7e3f5;
+    --sky:#5db9f5; --accent:#e33e2b; --gold:#f5a400;
+  }
+  *{box-sizing:border-box; -webkit-tap-highlight-color:transparent;}
+  body{margin:0;background:linear-gradient(180deg,#aee3ff 0%,#e8f7ff 340px,#f6fafd 100%);
+    color:var(--ink);font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;}
+  .wrap{max-width:1000px;margin:0 auto;padding:22px 14px 6px;}
+  header{text-align:center;}
+  h1{font-size:44px;margin:0;letter-spacing:.5px;}
+  h1 .dash{color:var(--accent);}
+  .tag{color:var(--muted);margin:6px 0 0;font-size:16.5px;}
+  .hud{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin:18px 0 10px;}
+  .stat{background:var(--panel);border:1px solid var(--line);border-radius:999px;
+    padding:8px 18px;font-size:15px;color:var(--muted);}
+  .stat b{color:var(--ink);font-size:17px;margin-left:4px;}
+  .stat.gold b{color:var(--gold);}
+  #muteBtn{background:var(--panel);border:1px solid var(--line);border-radius:999px;
+    padding:8px 16px;font-size:14.5px;cursor:pointer;font-family:inherit;color:var(--ink);}
+  /* The windowed stage */
+  .stage{background:#0b1e3a;border-radius:18px;padding:10px;
+    box-shadow:0 18px 44px rgba(11,40,80,.28), 0 3px 0 #081426;}
+  .stagebar{display:flex;align-items:center;gap:7px;padding:2px 6px 9px;}
+  .dot{width:11px;height:11px;border-radius:50%;}
+  .stagebar .title{margin-left:8px;color:#bcd7ff;font-size:13px;letter-spacing:.08em;}
+  canvas{display:block;width:100%;height:auto;border-radius:9px;background:var(--sky);
+    touch-action:none;user-select:none;cursor:pointer;}
+  #stall{display:none;margin-top:10px;background:#5c1a1a;color:#ffd7d7;border-radius:10px;
+    padding:10px 14px;font-size:14px;text-align:center;}
+  .howto{background:var(--panel);border:1px solid var(--line);border-radius:14px;
+    padding:14px 18px;margin-top:16px;font-size:15px;line-height:1.65;color:var(--muted);}
+  .howto b{color:var(--ink);}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Pipe <span class="dash">Dash</span></h1>
+    <p class="tag">A one-button endless runner in a world of pipes, shells and coins — right in this window.</p>
+  </header>
+
+  <div class="hud">
+    <span class="stat">Score <b id="score">0</b></span>
+    <span class="stat gold">🪙 Coins <b id="coins">0</b></span>
+    <span class="stat">Best <b id="best">0</b></span>
+    <button id="muteBtn">🔊 Sound on</button>
+  </div>
+
+  <div class="stage">
+    <div class="stagebar">
+      <span class="dot" style="background:#ff5f57"></span>
+      <span class="dot" style="background:#febc2e"></span>
+      <span class="dot" style="background:#28c840"></span>
+      <span class="title">PIPE DASH</span>
+    </div>
+    <canvas id="game" width="960" height="420"></canvas>
+    <div id="stall">The game paused itself — tap the window to keep running.</div>
+  </div>
+
+  <div class="howto">
+    <b>How to play:</b> tap the window, click, or press <b>Space / ↑</b> to jump (release early for a
+    short hop). <b>↓</b> ducks — and slams you down fast mid-jump. Leap the green pipes and the spiky
+    shells, duck under the purple swoopers, and grab coins for +10 each. The run speeds up the
+    further you get. Everything is drawn in code — no downloads, no account, and your best score
+    stays on this device.
+  </div>
+</div>
+
+<footer class="bangees-more" style="margin-top:44px;background:#081226;color:#e8eefc;padding:22px 16px 26px;text-align:center;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;"><div style="font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:#8fb4ff;margin-bottom:10px;">More from Bangees</div><nav style="font-size:14.5px;line-height:2;"><a href="https://iambangees.github.io/agent-roll-call/" style="color:#cfe0ff;text-decoration:none;">Agent Roll Call</a> · <a href="https://iambangees.github.io/name-atlas/" style="color:#cfe0ff;text-decoration:none;">Name Atlas</a> · <a href="https://iambangees.github.io/naira-lens/" style="color:#cfe0ff;text-decoration:none;">Naira Lens</a> · <a href="https://iambangees.github.io/aeris/" style="color:#cfe0ff;text-decoration:none;">Aeris</a> · <a href="https://iambangees.github.io/memelab/" style="color:#cfe0ff;text-decoration:none;">MemeLab</a> · <a href="https://iambangees.github.io/vidgrab/" style="color:#cfe0ff;text-decoration:none;">VidGrab</a> · <a href="https://iambangees.github.io/pic-to-draw/" style="color:#cfe0ff;text-decoration:none;">PicToDraw</a> · <a href="https://iambangees.github.io/agent-cards/" style="color:#cfe0ff;text-decoration:none;">Agent Cards</a> · <a href="https://iambangees.github.io/claim-checker/" style="color:#cfe0ff;text-decoration:none;">Claim Checker</a> · <a href="https://iambangees.github.io/bet-diary/" style="color:#cfe0ff;text-decoration:none;">Bet Diary</a> · <a href="https://iambangees.github.io/qr-maker/" style="color:#cfe0ff;text-decoration:none;">QR Maker</a> · <a href="https://iambangees.github.io/scan-to-3d/" style="color:#cfe0ff;text-decoration:none;">Scan to 3D</a> · <a href="https://iambangees.github.io/share-fly/" style="color:#cfe0ff;text-decoration:none;">Share Fly</a> · <a href="https://iambangees.github.io/in-game-me/" style="color:#cfe0ff;text-decoration:none;">In-Game-Me</a> · <a href="https://iambangees.github.io/certified-signee/" style="color:#cfe0ff;text-decoration:none;">Certified Signee</a> · <a href="https://iambangees.github.io/show-picker/" style="color:#cfe0ff;text-decoration:none;">Show Picker</a> · <a href="https://iambangees.github.io/beat-lab/" style="color:#cfe0ff;text-decoration:none;">Beat Lab</a> · <a href="https://iambangees.github.io/bangees-services/" style="color:#cfe0ff;text-decoration:none;">Bangees Services</a> · <a href="https://discaro.vercel.app" style="color:#cfe0ff;text-decoration:none;">Discaro</a></nav></footer>
+
+<script src="game.js"></script>
+<script>
+  if ("serviceWorker" in navigator) {
+    window.addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
+  }
+</script>
+</body>
+</html>
