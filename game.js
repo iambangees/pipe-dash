@@ -259,7 +259,7 @@ function spawnSegment() {
   const speed = scrollSpeed();
   let width = 0;
 
-  if (r < 0.30) {
+  if (r < 0.27) {
     // Ground obstacle: pipe or spike (swoopers join the mix later).
     const kind = pickObstacle(Math.random(), dist);
     if (kind === "pipe") {
@@ -273,7 +273,7 @@ function spawnSegment() {
       obstacles.push({ kind, x: startX, y: WORLD.groundY - 64, w: 44, h: 26, phase: Math.random() * 6 });
       width = 44;
     }
-  } else if (r < 0.55) {
+  } else if (r < 0.56) {
     // Platform run: 1-3 brick platforms with coins, sometimes a question
     // block above one and a spring before a tall pipe at the end.
     const n = 1 + Math.floor(Math.random() * 3);
@@ -291,7 +291,7 @@ function spawnSegment() {
       top = clamp(top + (Math.random() * 110 - 55), WORLD.groundY - 196, WORLD.groundY - 92);
     }
     width = px - startX;
-    if (Math.random() < 0.4) {
+    if (Math.random() < 0.55) {
       // A spring on the ground, then a tall pipe to fly over.
       springs.push({ x: startX + 30, y: WORLD.groundY - 16, w: 34, h: 16, press: 0 });
       const h = 118 + Math.random() * 14;
