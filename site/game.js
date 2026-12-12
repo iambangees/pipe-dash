@@ -108,7 +108,7 @@ try { best = Number(localStorage.getItem(BEST_KEY)) || 0; } catch (e) {}
 let muted = false;
 try { muted = localStorage.getItem(MUTE_KEY) === "1"; } catch (e) {}
 
-const view = { w: 960, scale: 1, cssW: 960, cssH: 420 };
+const view = { w: 960, scale: 1, cssW: 960, cssH: 420, offsetY: 0 };
 function resize() {
   const rect = stageEl.getBoundingClientRect();
   const dpr = Math.min(2, window.devicePixelRatio || 1);
@@ -116,8 +116,12 @@ function resize() {
   view.cssH = Math.max(220, rect.height);
   canvas.width = Math.round(view.cssW * dpr);
   canvas.height = Math.round(view.cssH * dpr);
-  view.scale = view.cssH / WORLD.H;
+  // Fit the whole minimum view width (620 units) on screen even in
+  // portrait: scale down to the width and let the extra height be sky,
+  // instead of centring text/spawns off the right edge.
+  view.scale = Math.min(view.cssH / WORLD.H, view.cssW / 620);
   view.w = clamp(view.cssW / view.scale, 620, 1500);
+  view.offsetY = Math.max(0, view.cssH / view.scale - WORLD.H);
   canvas.dataset.dpr = dpr;
 }
 new ResizeObserver(resize).observe(stageEl);
@@ -933,7 +937,7 @@ function drawWorld(t) {
   grad.addColorStop(0, rgb(sky.top));
   grad.addColorStop(1, rgb(sky.bot));
   ctx2d.fillStyle = grad;
-  ctx2d.fillRect(0, 0, W, H);
+  ctx2d.fillRect(0, -view.offsetY, W, H + view.offsetY);
   ctx2d.fillStyle = sky.phase > 0.55 && sky.phase < 0.85 ? "#ffb37a" : "#fff3a0";
   ctx2d.beginPath();
   ctx2d.arc(W - 100, 44 + sky.phase * 130, 26, 0, Math.PI * 2);
@@ -1012,28 +1016,29 @@ function drawWorld(t) {
   drawPlayer(t);
 
   ctx2d.textAlign = "center";
+  const ty = -view.offsetY / 2;
   if (state === "ready") {
     ctx2d.fillStyle = "rgba(10,20,40,.45)";
-    ctx2d.fillRect(0, 0, W, H);
+    ctx2d.fillRect(0, -view.offsetY, W, H + view.offsetY);
     ctx2d.fillStyle = "#ffffff";
     ctx2d.font = "800 56px -apple-system, 'Segoe UI', Roboto, sans-serif";
-    ctx2d.fillText("Pipe Dash", W / 2, 150);
+    ctx2d.fillText("Pipe Dash", W / 2, 150 + ty);
     ctx2d.font = "600 21px -apple-system, 'Segoe UI', Roboto, sans-serif";
-    ctx2d.fillText("Tap or press Space to start", W / 2, 194);
+    ctx2d.fillText("Tap or press Space to start", W / 2, 194 + ty);
     ctx2d.font = "500 18px -apple-system, 'Segoe UI', Roboto, sans-serif";
     ctx2d.fillStyle = "#ffe9a8";
-    ctx2d.fillText("One button only — jump. Tap again in mid-air to double jump.", W / 2, 232);
+    ctx2d.fillText("One button only — jump. Tap again in mid-air to double jump.", W / 2, 232 + ty);
   } else if (state === "over") {
     ctx2d.fillStyle = "rgba(10,20,40,.5)";
-    ctx2d.fillRect(0, 0, W, H);
+    ctx2d.fillRect(0, -view.offsetY, W, H + view.offsetY);
     ctx2d.fillStyle = "#ffffff";
     ctx2d.font = "800 46px -apple-system, 'Segoe UI', Roboto, sans-serif";
-    ctx2d.fillText("Wipeout!", W / 2, 150);
+    ctx2d.fillText("Wipeout!", W / 2, 150 + ty);
     ctx2d.font = "700 27px -apple-system, 'Segoe UI', Roboto, sans-serif";
-    ctx2d.fillText("Score " + score() + "  ·  Best " + best, W / 2, 200);
+    ctx2d.fillText("Score " + score() + "  ·  Best " + best, W / 2, 200 + ty);
     ctx2d.font = "600 20px -apple-system, 'Segoe UI', Roboto, sans-serif";
     ctx2d.fillStyle = "#ffe9a8";
-    ctx2d.fillText("Tap or press Space to run again", W / 2, 240);
+    ctx2d.fillText("Tap or press Space to run again", W / 2, 240 + ty);
   }
   ctx2d.textAlign = "left";
 }
@@ -1052,6 +1057,7 @@ function frame(ts) {
   update(dt);
   const dpr = Number(canvas.dataset.dpr || 1);
   ctx2d.setTransform(dpr * view.scale, 0, 0, dpr * view.scale, 0, 0);
+  ctx2d.translate(0, view.offsetY);
   if (shake > 0) {
     ctx2d.translate((Math.random() - 0.5) * 9 * shake, (Math.random() - 0.5) * 7 * shake);
   }
